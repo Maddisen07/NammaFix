@@ -26,12 +26,17 @@ app.set('trust proxy', 1);
 app.use(helmet());
 app.use(compression());
 
-// CORS restricted strictly to CLIENT_URL
-const allowedOrigin = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
+// CORS restricted strictly to CLIENT_URL (supports comma-separated origins)
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((item) => item.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || origin === allowedOrigin) {
+      const normalized = origin ? origin.replace(/\/+$/, '') : '';
+      if (!origin || allowedOrigins.includes(normalized)) {
         return callback(null, true);
       }
       const corsError = new Error('Not allowed by CORS');

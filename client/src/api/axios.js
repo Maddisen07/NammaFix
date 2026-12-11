@@ -3,9 +3,11 @@ import axios from 'axios';
 export const TOKEN_KEY = 'nammafix_token';
 export const USER_KEY = 'nammafix_user';
 
+const rawApiUrl = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '');
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
-  timeout: 15000,
+  baseURL: rawApiUrl,
+  timeout: 60000,
 });
 
 api.interceptors.request.use(
