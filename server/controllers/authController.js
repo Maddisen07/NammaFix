@@ -52,7 +52,7 @@ const assertValid = (req, res) => {
 
 /**
  * POST /api/auth/register
- * Forces role 'citizen', marks unverified, sends 6-digit OTP email, returns no JWT.
+ * Forces role 'citizen', validates mandatory ward, signs 1-day JWT immediately (no email OTP gate).
  */
 const register = asyncHandler(async (req, res) => {
   if (!assertValid(req, res)) return;
@@ -69,18 +69,11 @@ const register = asyncHandler(async (req, res) => {
     email,
     password,
     role: 'citizen', // Forced to citizen; ignore req.body.role
-    ward: ward || '',
-    isEmailVerified: false,
+    ward,
+    isEmailVerified: true,
     isActive: true,
+    lastLoginAt: new Date(),
   });
-
-  try {
-    const { code } = await issueOtp({ user, purpose: 'verify_email' });
-    await sendOtpEmail({ to: user.email, name: user.name, otp: code, purpose: 'verify_email' });
-  } catch (mailError) {
-    await User.deleteOne({ _id: user._id });
-    throw mailError;
-  }
 
   await logAudit({
     req,
@@ -90,13 +83,12 @@ const register = asyncHandler(async (req, res) => {
     target: `User:${user._id}`,
   });
 
-  return sendResponse(
-    res,
-    201,
-    true,
-    'Registration successful. Please verify your email using the 6-digit code sent to your inbox.',
-    { email: user.email }
-  );
+  const token = signToken(user);
+
+  return sendResponse(res, 201, true, 'Registration successful', {
+    token,
+    user: formatUser(user),
+  });
 });
 
 /**
@@ -258,22 +250,6 @@ const login = asyncHandler(async (req, res) => {
     });
 
     return sendResponse(res, 401, false, 'Invalid email or password');
-  }
-
-  if (!user.isEmailVerified) {
-    await logAudit({
-      req,
-      actor: user._id,
-      actorEmail: user.email,
-      action: 'LOGIN_BLOCKED_UNVERIFIED',
-      target: `User:${user._id}`,
-    });
-    return res.status(403).json({
-      success: false,
-      message: 'Please verify your email address before signing in.',
-      code: 'EMAIL_NOT_VERIFIED',
-      data: { code: 'EMAIL_NOT_VERIFIED', email: user.email },
-    });
   }
 
   user.failedLoginAttempts = 0;

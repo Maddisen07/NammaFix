@@ -9,9 +9,9 @@ const OTP_HOURLY_LIMIT = 5;
 const OTP_MAX_ATTEMPTS = 5;
 
 const hashOtpCode = (email, purpose, code) => {
-  const secret = process.env.OTP_SECRET;
+  const secret = process.env.OTP_SECRET || process.env.JWT_SECRET;
   if (!secret) {
-    throw new Error('OTP_SECRET is not configured');
+    throw new Error('OTP_SECRET or JWT_SECRET is not configured');
   }
   return crypto
     .createHmac('sha256', secret)

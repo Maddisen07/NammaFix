@@ -107,16 +107,13 @@ export default function Register() {
     setSubmitting(true);
     try {
       const normalizedEmail = values.email.trim().toLowerCase();
-      await register({
+      const createdUser = await register({
         name: values.name.trim(),
         email: normalizedEmail,
         password: values.password,
         ward: values.ward,
       });
-      navigate('/verify-email', {
-        replace: true,
-        state: { email: normalizedEmail },
-      });
+      navigate(getDashboardPath(createdUser.role), { replace: true });
     } catch (err) {
       const msg =
         err.response?.data?.message ||

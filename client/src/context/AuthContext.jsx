@@ -104,7 +104,9 @@ export function AuthProvider({ children }) {
 
   const register = async ({ name, email, password, ward }) => {
     const res = await api.post('/auth/register', { name, email, password, ward });
-    return res.data;
+    const { token: nextToken, user: nextUser } = res.data.data;
+    persistSession(nextToken, nextUser);
+    return nextUser;
   };
 
   const verifyEmail = async ({ email, otp }) => {

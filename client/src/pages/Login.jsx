@@ -299,12 +299,6 @@ export default function Login({ portal = 'citizen' }) {
             )}
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Link to="/forgot-password" style={{ fontSize: '0.86rem', fontWeight: 600 }}>
-              Forgot password?
-            </Link>
-          </div>
-
           <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>

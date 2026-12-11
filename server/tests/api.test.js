@@ -96,22 +96,27 @@ describe('Environment & Health Validation', () => {
     expect(res.body.data.db).toBe('connected');
   });
 
-  test('validateEnv throws in production if mail config is missing', () => {
+  test('validateEnv allows production startup without mail config and rejects weak JWT_SECRET', () => {
     const prevEnv = process.env.NODE_ENV;
     const prevUri = process.env.MONGO_URI;
+    const prevJwt = process.env.JWT_SECRET;
     process.env.NODE_ENV = 'production';
     process.env.MONGO_URI = 'mongodb+srv://user:pass@cluster.mongodb.net/nammafix';
     delete process.env.SMTP_HOST;
 
+    expect(() => validateEnv()).not.toThrow();
+
+    process.env.JWT_SECRET = 'short';
     expect(() => validateEnv()).toThrow(/Environment validation failed/i);
 
     process.env.NODE_ENV = prevEnv;
     process.env.MONGO_URI = prevUri;
+    process.env.JWT_SECRET = prevJwt;
   });
 });
 
 describe('Registration, OTP Verification, Lockout & Password Flows', () => {
-  test('POST /api/auth/register forces citizen role, enforces strong password, hashes OTP, and returns no token', async () => {
+  test('POST /api/auth/register forces citizen role, enforces strong password & ward, and returns token', async () => {
     const weakRes = await request(app).post('/api/auth/register').send({
       name: 'Weak User',
       email: 'weak@example.com',
@@ -145,19 +150,16 @@ describe('Registration, OTP Verification, Lockout & Password Flows', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.email).toBe('kiran@example.com');
-    expect(res.body.data.token).toBeUndefined();
+    expect(res.body.data.token).toBeTruthy();
+    expect(res.body.data.user.email).toBe('kiran@example.com');
+    expect(res.body.data.user.role).toBe('citizen');
+    expect(res.body.data.user.ward).toBe('Koramangala');
+    expect(res.body.data.user.isEmailVerified).toBe(true);
     assertNoSensitiveLeak(res.body);
 
     const dbUser = await User.findOne({ email: 'kiran@example.com' });
     expect(dbUser.role).toBe('citizen');
-    expect(dbUser.isEmailVerified).toBe(false);
-
-    const otpDoc = await Otp.findOne({ email: 'kiran@example.com' });
-    expect(otpDoc).toBeTruthy();
-    const sentOtp = latestOtpFor('kiran@example.com', 'verify_email');
-    expect(sentOtp).toMatch(/^\d{6}$/);
-    expect(otpDoc.codeHash).not.toBe(sentOtp);
+    expect(dbUser.isEmailVerified).toBe(true);
 
     const dupRes = await request(app).post('/api/auth/register').send({
       name: 'Kiran Duplicate',
@@ -168,7 +170,7 @@ describe('Registration, OTP Verification, Lockout & Password Flows', () => {
     expect(dupRes.status).toBe(409);
   });
 
-  test('Login is blocked before verification with 403 EMAIL_NOT_VERIFIED, and allowed after OTP verify', async () => {
+  test('Newly registered citizen can sign in immediately without OTP verification', async () => {
     await request(app).post('/api/auth/register').send({
       name: 'Asha Rao',
       email: 'asha@example.com',
@@ -176,39 +178,24 @@ describe('Registration, OTP Verification, Lockout & Password Flows', () => {
       ward: 'Jayanagar',
     });
 
-    const blockedLogin = await request(app).post('/api/auth/login').send({
-      email: 'asha@example.com',
-      password: 'Citizen@123',
-    });
-    expect(blockedLogin.status).toBe(403);
-    expect(blockedLogin.body.code).toBe('EMAIL_NOT_VERIFIED');
-
-    const otp = latestOtpFor('asha@example.com', 'verify_email');
-    const verifyRes = await request(app).post('/api/auth/verify-email').send({
-      email: 'asha@example.com',
-      otp,
-    });
-    expect(verifyRes.status).toBe(200);
-    expect(verifyRes.body.data.token).toBeTruthy();
-    expect(verifyRes.body.data.user.isEmailVerified).toBe(true);
-    assertNoSensitiveLeak(verifyRes.body);
-    expect(sentEmails.some((m) => m.type === 'welcome' && m.to === 'asha@example.com')).toBe(true);
-
     const okLogin = await request(app).post('/api/auth/login').send({
       email: 'asha@example.com',
       password: 'Citizen@123',
     });
     expect(okLogin.status).toBe(200);
     expect(okLogin.body.data.token).toBeTruthy();
+    expect(okLogin.body.data.user.role).toBe('citizen');
   });
 
   test('OTP rejects wrong codes, invalidates after 5 wrong attempts, and rejects expired OTPs', async () => {
-    await request(app).post('/api/auth/register').send({
+    await User.create({
       name: 'Attempt Tester',
       email: 'attempts@example.com',
       password: 'Citizen@123',
       ward: 'HSR Layout',
+      isEmailVerified: false,
     });
+    await request(app).post('/api/auth/resend-otp').send({ email: 'attempts@example.com' });
 
     const realOtp = latestOtpFor('attempts@example.com', 'verify_email');
     const wrongOtp = realOtp === '000000' ? '111111' : '000000';
@@ -271,12 +258,14 @@ describe('Registration, OTP Verification, Lockout & Password Flows', () => {
     });
     expect(unknownRes.status).toBe(200);
 
-    await request(app).post('/api/auth/register').send({
+    await User.create({
       name: 'Cooldown Tester',
       email: 'cooldown@example.com',
       password: 'Citizen@123',
       ward: 'Indiranagar',
+      isEmailVerified: false,
     });
+    await request(app).post('/api/auth/resend-otp').send({ email: 'cooldown@example.com' });
 
     const immediateResend = await request(app).post('/api/auth/resend-otp').send({
       email: 'cooldown@example.com',

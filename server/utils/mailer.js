@@ -63,21 +63,14 @@ const sendMail = async ({ to, subject, text, html, devOtpNotice = null }) => {
   const from = process.env.MAIL_FROM || 'NammaFix <no-reply@nammafix.example>';
 
   if (!isMailConfigured()) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error(`Mail provider "${provider}" is not configured in production.`);
-    }
-    if (process.env.NODE_ENV !== 'test') {
+    if (process.env.NODE_ENV !== 'test' && devOtpNotice) {
       console.warn('------------------------------------------------------------');
-      console.warn(`[DEV MAIL FALLBACK - NOT FOR PRODUCTION] To: ${to}`);
+      console.warn(`[DEV MAIL FALLBACK] To: ${to}`);
       console.warn(`Subject: ${subject}`);
-      if (devOtpNotice) {
-        console.warn(`OTP Code (${devOtpNotice.purpose}): ${devOtpNotice.code} (expires in 10 min)`);
-      } else {
-        console.warn(text);
-      }
+      console.warn(`OTP Code (${devOtpNotice.purpose}): ${devOtpNotice.code} (expires in 10 min)`);
       console.warn('------------------------------------------------------------');
     }
-    return { delivered: false, fallback: 'console', provider };
+    return { delivered: false, skipped: true, provider };
   }
 
   if (provider === 'resend') {
